@@ -3,7 +3,7 @@ import './style.css';
 import { loadData, P, R, setData } from './data';
 import { initFilters, route } from './filters';
 import { $, key } from './format';
-import { S } from './state';
+import { loadLabels, S } from './state';
 import { initTheme } from './theme';
 
 initTheme();
@@ -13,7 +13,7 @@ inject();
 loadData()
   .then((d) => {
     setData(d);
-    for (const l of new Set(P.map((p) => p.label))) S.labels.add(l);
+    loadLabels([...new Set(P.map((p) => p.label))]);
     S.pick = [
       'VGZ|Aanvullend Beter',
       'DSW|AV-Standaard',

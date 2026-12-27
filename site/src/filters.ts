@@ -4,7 +4,7 @@ import { renderNeeds } from './needs';
 import { renderPackages } from './packages';
 import { renderPlan } from './plan';
 import { renderList } from './sidebar';
-import { GONE, S, TODO, type View } from './state';
+import { GONE, S, saveLabels, TODO, type View } from './state';
 import { renderTreatment } from './treatment';
 
 /** Filter bar: labels, deductible, free choice, members-only insurers, rows to check. */
@@ -13,7 +13,7 @@ export function initFilters(): void {
   $('#f-label').innerHTML = labels
     .map(
       (l) =>
-        `<button class="chip" aria-pressed="true" data-l="${esc(l)}">${esc(l)}<span class="n">${P.filter((p) => p.label === l).length}</span></button>`,
+        `<button class="chip" aria-pressed="${S.labels.has(l)}" data-l="${esc(l)}">${esc(l)}<span class="n">${P.filter((p) => p.label === l).length}</span></button>`,
     )
     .join('');
   $('#f-label').onclick = (e) => {
@@ -23,10 +23,12 @@ export function initFilters(): void {
     if (S.labels.has(l)) S.labels.delete(l);
     else S.labels.add(l);
     b.setAttribute('aria-pressed', String(S.labels.has(l)));
+    saveLabels(labels);
     render();
   };
   const setAll = (on: boolean) => {
     S.labels = new Set(on ? labels : []);
+    saveLabels(labels);
     document
       .querySelectorAll<HTMLElement>('#f-label .chip')
       .forEach((c) => c.setAttribute('aria-pressed', String(on)));

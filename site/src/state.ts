@@ -55,6 +55,27 @@ try {
   // storage unavailable
 }
 
+/** Remember the chosen insurers; all or none is stored as "no choice", so every insurer is on next time. */
+export function saveLabels(all: string[]): void {
+  try {
+    if (!S.labels.size || all.every((l) => S.labels.has(l))) localStorage.removeItem('pv-labels');
+    else localStorage.setItem('pv-labels', JSON.stringify([...S.labels]));
+  } catch {
+    // storage unavailable
+  }
+}
+/** Turn on the remembered insurers that still exist, or all of them. */
+export function loadLabels(all: string[]): void {
+  let saved: unknown = null;
+  try {
+    saved = JSON.parse(localStorage.getItem('pv-labels') || 'null');
+  } catch {
+    // storage unavailable or invalid
+  }
+  const known = Array.isArray(saved) ? all.filter((l) => (saved as unknown[]).includes(l)) : [];
+  S.labels = new Set(known.length ? known : all);
+}
+
 export function saveCtr(): void {
   try {
     localStorage.setItem(
