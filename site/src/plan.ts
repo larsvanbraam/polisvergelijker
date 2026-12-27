@@ -2,10 +2,10 @@ import { cardify } from './cards';
 import { renderCtr } from './contracts';
 import { D, activePackages, labelOn, membersOnly, rows } from './data';
 import { docName, fn, fnList, fnPremium, fnRec, resetFootnotes } from './footnotes';
-import { $, esc, eur, money } from './format';
+import { $, esc, eur, money, shortValue } from './format';
 import { purchaseLine, siteLink } from './links';
 import { NEEDS, SYN, needDef } from './needlist';
-import { cellMap, ctrState, modBest, score, type Scored } from './pricing';
+import { byRank, cellMap, ctrState, isFilled, modBest, score, unknownCovered, type Scored } from './pricing';
 import { S, saveCtr } from './state';
 import type { BasePolicy } from './types';
 
@@ -49,8 +49,9 @@ function renderPlanInputs(): void {
       (
         n,
       ) => `<div class="need"><div class="nh"><label for="nd-${esc(n.id)}">${esc(n.label)}</label><button class="x" data-rm="${esc(n.id)}" aria-label="${esc(n.label)} verwijderen" title="Verwijderen">×</button></div>
-    <div class="in"><input type="number" min="0" step="1" id="nd-${esc(n.id)}" data-id="${esc(n.id)}" value="${S.plan[n.id] || ''}" placeholder="0"> ${esc(n.unit)}</div>
+    <div class="in"><input type="number" min="0" step="1" id="nd-${esc(n.id)}" data-id="${esc(n.id)}" value="${S.plan[n.id] || ''}" placeholder="0"${S.unknownCost[n.id] ? ' disabled' : ''}> ${esc(n.unit)}</div>
     <div class="small">${n.hint ? esc(n.hint) : '&nbsp;'}</div>
+    <label class="unk-cost"><input type="checkbox" data-unk="${esc(n.id)}"${S.unknownCost[n.id] ? ' checked' : ''}> Weet ik niet, toon vergoeding</label>
     <input class="prov" data-prov="${esc(n.id)}" value="${esc(S.providers[n.id] || '')}" placeholder="Eigen zorgverlener (optioneel)" aria-label="Eigen zorgverlener voor ${esc(n.label)}">
     <input class="prov pc" data-pc="${esc(n.id)}" value="${esc(S.places[n.id] || '')}" placeholder="Postcode of plaats (om te zoeken)" autocomplete="postal-code" aria-label="Postcode of plaats van de zorgverlener voor ${esc(n.label)}"></div>`,
     )
@@ -73,6 +74,18 @@ function renderPlanInputs(): void {
   const box = $('#plan-needs');
   box.oninput = (e) => {
     const target = e.target as HTMLInputElement;
+    const unk = target.dataset.unk;
+    if (unk) {
+      const amount = document.getElementById('nd-' + unk) as HTMLInputElement;
+      amount.disabled = target.checked;
+      if (target.checked) {
+        S.unknownCost[unk] = true;
+        delete S.plan[unk];
+        amount.value = '';
+      } else delete S.unknownCost[unk];
+      renderPlanResult();
+      return;
+    }
     const id = target.dataset.id;
     if (id) {
       S.plan[id] = +target.value || 0;
@@ -121,6 +134,7 @@ function renderPlanInputs(): void {
       const rm = r.dataset.rm!;
       S.chosen = S.chosen.filter((x) => x !== rm);
       delete S.plan[rm];
+      delete S.unknownCost[rm];
       renderPlan();
     }
   };
@@ -187,7 +201,7 @@ function syncS1(): void {
 /** Step states: done (check mark), current (green), pending (grey); later steps open after 'next'. */
 export function renderSteps(): void {
   const d = !!S.s1done;
-  const filled = S.chosen.some((id) => S.plan[id] > 0),
+  const filled = S.chosen.some(isFilled),
     d2 = d && S.s2done && filled;
   const nb = $<HTMLButtonElement>('#s2-next');
   nb.disabled = !filled;
@@ -249,7 +263,7 @@ export function renderPlanResult(): void {
     .map((p) => score(p, cell))
     .concat(modBest(cell))
     .filter((x) => x.yearly != null)
-    .sort((a, b) => (a.yearly as number) - (b.yearly as number));
+    .sort(byRank);
   // reference: base insurance only
   const bases: BaseRow[] = [];
   for (const [l, b] of Object.entries(D.base)) {
@@ -277,7 +291,7 @@ export function renderPlanResult(): void {
         ? ` Alleen een basisverzekering (${esc(ref.name)}) kost je ${eur(Math.round((ref.yearly / 12) * 100) / 100)} per maand (${eur(Math.round(ref.yearly))} per jaar); ${ref.yearly <= best.yearly ? '<b>een aanvullende verzekering loont dan niet</b>.' : `een aanvullend pakket bespaart je dus ${eur(Math.round(ref.yearly - best.yearly))} per jaar.`}`
         : '')
     : 'Geen pakketten met bekende premie bij deze filters.';
-  const noNeed = !S.chosen.some((id) => S.plan[id] > 0);
+  const noNeed = !S.chosen.some(isFilled);
   $('#step2').classList.toggle('current', noNeed);
   $('#step2').classList.toggle('done', !noNeed);
   $('#step3').classList.toggle('current', !noNeed || !!S.showBase);
@@ -286,7 +300,7 @@ export function renderPlanResult(): void {
   $('#per-seg').hidden = noNeed && !S.showBase;
   if (noNeed && !S.showBase) {
     $('#plan-sum').innerHTML =
-      `<span class="empty-step">Nog niets ingevuld. Kies bij stap 2 welke zorg je in 2027 verwacht en vul in hoeveel; dan zie je hier welk pakket in totaal het voordeligst is.</span> <button class="linkbtn" id="show-base">Of vergelijk alleen de basisverzekeringen</button>`;
+      `<span class="empty-step">Nog niets ingevuld. Kies bij stap 2 welke zorg je in 2027 verwacht en vul in hoeveel (of vink ‘Weet ik niet’ aan); dan zie je hier welk pakket in totaal het voordeligst is.</span> <button class="linkbtn" id="show-base">Of vergelijk alleen de basisverzekeringen</button>`;
     $('#show-base').onclick = () => {
       S.showBase = true;
       renderPlanResult();
@@ -325,6 +339,10 @@ export function renderPlanResult(): void {
       `<p class="small">Basispremies voor 18 jaar en ouder. <i>Zonder contract</i> is wat de polis maximaal vergoedt bij een zorgverlener zonder contract, als percentage van het gemiddeld gecontracteerde tarief (bij combinatiepolissen: marktconform tarief). Met contract is het bij elke polis 100%; vink vrije zorgkeuze aan om alleen combinatie- en restitutiepolissen te zien.</p>`;
     return;
   }
+  if (S.chosen.some((id) => S.unknownCost[id])) {
+    renderUnknownCosts(list, ref, costs);
+    return;
+  }
   if (ref && best && ref.yearly <= best.yearly)
     $('#plan-sum').innerHTML =
       `Je verwacht ongeveer <b>${eur(costs)}</b> aan zorgkosten. <b>Een aanvullende verzekering loont dan niet</b>: alleen ${esc(ref.name)} kost je ${eur(Math.round((ref.yearly / 12) * 100) / 100)} per maand (${eur(Math.round(ref.yearly))} per jaar, inclusief wat je zelf betaalt). Het voordeligste aanvullende pakket, ${esc(best.p.label)} ${esc(best.p.package)}, komt uit op ${eur(Math.round((best.yearly / 12) * 100) / 100)} per maand.`;
@@ -346,4 +364,58 @@ export function renderPlanResult(): void {
   $('#plan-fn').innerHTML =
     fnList() +
     `<p class="small">Schatting: fysiotherapie gerekend met € 42 en alternatieve consulten met € 75 per keer. Vergoedingen die samen één budget delen (bijvoorbeeld podotherapie en steunzolen) zijn één keer gemaximeerd. Tandartsverzekeringen die je apart afsluit en pakketten zonder bekende premie zitten niet in deze ranglijst. Bij FBTO, dat met losse modules werkt, kiest het stappenplan zelf de goedkoopste combinatie van modules voor jouw zorg. Controleer de voorwaarden via de voetnoten voordat je beslist.</p>`;
+}
+
+/** What a package reimburses per need with unknown costs, as stated in the policy. */
+function reimbursementCell(x: Scored): string {
+  return x.e.detail
+    .filter((d) => d.unknownCost)
+    .map(
+      (d) =>
+        `<div class="reimb"><span class="small">${esc(d.n.label)}</span><br>${d.r ? `${shortValue(d.r.coverage)}${fnRec(d.r)}${d.r.needs_check ? ' <span class="pill">controleren</span>' : ''}` : '<span class="small">Niet gedekt</span>'}${d.contractNote ? ` <span class="small${d.contractNote.startsWith('geen') ? ' warn-t' : ''}">(${esc(d.contractNote)})</span>` : ''}</div>`,
+    )
+    .join('');
+}
+
+/** Step 3 when the costs of at least one need are unknown: compare reimbursements and premiums. */
+function renderUnknownCosts(
+  list: Scored[],
+  ref: { name: string; yearly: number; pr: number; source: string } | null,
+  costs: number,
+): void {
+  const needs = S.chosen.filter((id) => S.unknownCost[id]).map(needDef);
+  const names = needs.map((n) => esc(n.label)).join(', ');
+  const hits = list.filter((x) => unknownCovered(x) > 0);
+  const full = hits.filter((x) => unknownCovered(x) === needs.length);
+  const best = full[0];
+  const known = costs > 0;
+  const per = S.per === 'maand' ? 'per maand' : 'per jaar';
+  const extra = best && ref ? Math.round((best.yearly as number) - ref.yearly) : null;
+  let sum = `<b>${full.length}</b> van de ${list.length} pakketten ${full.length === 1 ? 'vergoedt' : 'vergoeden'} ${needs.length > 1 ? 'al deze zorg' : 'deze zorg'}: ${names}.`;
+  if (best)
+    sum += ` Goedkoopste daarvan: <b>${esc(best.c.base?.name)} + ${esc(best.p.label)} ${esc(best.p.package)}</b>.`;
+  if (extra != null && ref)
+    sum +=
+      extra > 0
+        ? ` Dat kost je ${eur(extra)} per jaar meer dan alleen een basisverzekering (${esc(ref.name)}), dus het loont pas als je voor deze zorg meer dan dat bedrag vergoed krijgt.`
+        : ` Dat is ook zonder deze vergoeding niet duurder dan alleen een basisverzekering (${esc(ref.name)}).`;
+  $('#plan-sum').innerHTML = list.length ? sum : 'Geen pakketten met bekende premie bij deze filters.';
+
+  const knownHead = known ? '<th>Vergoeding overig</th><th>Zelf betalen overig</th>' : '';
+  const totalHead = known ? `<th>Totaal ${per}</th>` : '';
+  let h = `<thead><tr><th>#</th><th>Wat je afsluit</th><th>Wat je vergoed krijgt</th><th>Premie ${per}</th>${knownHead}${totalHead}</tr></thead><tbody>`;
+  if (ref)
+    h += `<tr class="ref-row"><td class="rk">–</td><td>Alleen ${esc(ref.name)}${fn(`<b>Premie ${esc(ref.name)}</b>: ${eur(ref.pr)} per maand – <a href="${esc(ref.source)}">${esc(docName(ref.source))}</a>`)}<div class="small">Geen aanvullende verzekering (referentie)</div></td><td><span class="small">Geen aanvullende vergoeding</span></td><td class="num">${money(ref.pr * 12)}</td>${known ? `<td class="num">€ 0</td><td class="num">${money(costs)}</td><td class="num"><b>${money(ref.yearly)}</b></td>` : ''}</tr>`;
+  h += hits
+    .map(
+      (x, i) => `<tr class="${x === best ? 'best-row' : ''}"><td class="rk">${i + 1}</td>
+    <td><b>${esc(x.p.label)} ${esc(x.p.package)}</b>${fnPremium(x.p, x.c)}${membersOnly(x.p.label) ? ' <span class="pill">alleen voor leden</span>' : ''}${x.p.mods ? ' <span class="pill">losse modules</span>' : ''}<div class="small">Afsluiten: ${purchaseLine(x.p, x.c)}</div>${contractChips(x)}</td>
+    <td>${reimbursementCell(x)}</td><td class="num">${money((x.c.total as number) * 12)}</td>${known ? `<td class="num">${money(x.e.reimbursed)}</td><td class="num">${money(x.e.costs - x.e.reimbursed)}</td><td class="num"><b>${money(x.yearly as number)}</b></td>` : ''}</tr>`,
+    )
+    .join('');
+  $('#plan-table').innerHTML = h + '</tbody>';
+  cardify($<HTMLTableElement>('#plan-table'), { main: 1, full: [2], hide: [0] });
+  $('#plan-fn').innerHTML =
+    fnList() +
+    `<p class="small">Pakketten die de meeste zorg met onbekende kosten vergoeden staan bovenaan, daarna op ${known ? 'laagste totaal' : 'laagste premie'}; niet op hoogte van de vergoeding. De kosten van zorg waarbij je ‘Weet ik niet’ koos zijn nergens meegerekend. Een maximum is wat je hooguit terugkrijgt, nooit meer dan je rekening. Pakketten zonder bekende premie en apart af te sluiten tandartsverzekeringen staan er niet bij. Bij FBTO staat alleen de goedkoopste passende combinatie van modules; een duurdere module kan meer vergoeden.</p>`;
 }

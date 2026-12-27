@@ -1,6 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
 import { setData } from './data';
-import { cellMap, combo, estimate, modBest, noCtrFactor, pctOf, perVisitCap, score } from './pricing';
+import {
+  byRank,
+  cellMap,
+  combo,
+  estimate,
+  modBest,
+  noCtrFactor,
+  pctOf,
+  perVisitCap,
+  score,
+  unknownCovered,
+} from './pricing';
 import { S } from './state';
 import type { CoverageRecord, Dataset, Package } from './types';
 
@@ -104,6 +115,7 @@ beforeEach(() => {
     members: false,
     check: true,
     plan: {},
+    unknownCost: {},
     chosen: [],
     providers: {},
     contracts: {},
@@ -205,5 +217,44 @@ describe('modBest', () => {
     expect(best.p.premium).toBe(8);
     expect(best.c.base?.name).toBe('F Basis');
     expect(best.e.reimbursed).toBe(3 * 42 + 150);
+  });
+});
+
+describe('unknown costs', () => {
+  it('returns the coverage without adding costs', () => {
+    S.chosen = ['physio', 'podiatry'];
+    S.plan = { physio: 4 };
+    S.unknownCost = { podiatry: true };
+    const s = score(packageNamed('Plus'), cellMap(data.records));
+    expect(s.e.costs).toBe(4 * 42);
+    expect(s.e.reimbursed).toBe(4 * 42);
+    expect(s.yearly).toBe(180 * 12);
+    expect(s.e.detail[1].r?.coverage).toBe('Max. € 100 per jaar');
+    expect(unknownCovered(s)).toBe(1);
+  });
+
+  it('ranks packages that reimburse the care above cheaper ones that do not', () => {
+    S.chosen = ['podiatry'];
+    S.unknownCost = { podiatry: true };
+    const cell = cellMap(data.records);
+    data.packages[1].premium = 1;
+    const ranked = [packageNamed('Top'), packageNamed('Plus')].map((p) => score(p, cell)).sort(byRank);
+    expect(ranked.map((x) => x.p.package)).toEqual(['Plus', 'Top']);
+  });
+
+  it('does not count coverage that requires a contract the provider does not have', () => {
+    data.records[0].provider = 'Alleen bij een gecontracteerde therapeut';
+    S.chosen = ['physio'];
+    S.unknownCost = { physio: true };
+    S.providers = { physio: 'Fysio X' };
+    S.contracts = { 'physio|A': 'no' };
+    expect(unknownCovered(score(packageNamed('Plus'), cellMap(data.records)))).toBe(0);
+  });
+
+  it('combines modules that cover needs with unknown costs', () => {
+    S.chosen = ['physio', 'podiatry'];
+    S.unknownCost = { physio: true, podiatry: true };
+    const [best] = modBest(cellMap(data.records));
+    expect(best.p.package).toBe('Fysio 3 + Voet');
   });
 });

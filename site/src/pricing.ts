@@ -17,6 +17,10 @@ export interface EstimateLine {
   paid: number;
   r: CoverageRecord | null;
   contractNote?: string | null;
+  /** Costs unknown: cost and paid are 0, only the coverage itself is shown. */
+  unknownCost?: boolean;
+  /** Set for unknown costs: the package reimburses something for this need. */
+  reimburses?: boolean;
 }
 
 export interface Estimate {
@@ -102,12 +106,52 @@ export function ctrState(n: Need, label: string): ContractState | null {
   return S.providers[n.id] ? S.contracts[n.id + '|' + groupOf(label)] || '?' : null;
 }
 
+/** An amount was entered, or the costs were marked as unknown. */
+export const isFilled = (id: string): boolean => S.plan[id] > 0 || !!S.unknownCost[id];
+
+/** Effect of the contract state on the reimbursement; factor null = not described in the policy. */
+function contractEffect(n: Need, label: string, r: CoverageRecord) {
+  const st = ctrState(n, label);
+  if (st === 'yes') return { note: 'contract', factor: 1 };
+  if (st !== 'no') return { note: null, factor: 1 };
+  const factor = noCtrFactor(r);
+  const note =
+    factor == null
+      ? 'geen contract: vergoeding zonder contract staat niet in de polistekst'
+      : factor === 0
+        ? 'geen contract: geen vergoeding'
+        : `geen contract: ${Math.round(factor * 100)}%`;
+  return { note, factor };
+}
+
+/** Number of needs with unknown costs that the package reimburses. */
+export const unknownCovered = (x: Scored): number => x.e.detail.filter((d) => d.reimburses).length;
+
+/** Ranking: most needs with unknown costs reimbursed first, then the lowest yearly total. */
+export const byRank = (a: Scored, b: Scored): number =>
+  unknownCovered(b) - unknownCovered(a) || (a.yearly ?? Infinity) - (b.yearly ?? Infinity);
+
 /** Estimated reimbursement for all entered needs. */
 export function estimate(p: Package, cell: Cell, look?: Lookup): Estimate {
   const find: Lookup = look || ((t) => cell.get(key(p) + '|' + t));
   const budgets = new Map<string, { cap: number | null; used: number }>();
   const detail: EstimateLine[] = [];
   for (const n of S.chosen.map(needDef)) {
+    if (S.unknownCost[n.id]) {
+      const r = find(n.treatment);
+      const hit = r?.covered ? r : null;
+      const effect = hit && contractEffect(n, p.label, hit);
+      detail.push({
+        n,
+        cost: 0,
+        paid: 0,
+        r: hit,
+        contractNote: effect?.note,
+        unknownCost: true,
+        reimburses: !!effect && effect.factor !== 0,
+      });
+      continue;
+    }
     const q = S.plan[n.id] || 0;
     if (!q) continue;
     const rate = n.rate ?? 0;
@@ -127,18 +171,8 @@ export function estimate(p: Package, cell: Cell, look?: Lookup): Estimate {
       if (pd) c = q * Math.min(rate, pd);
     }
     c = (c * pctOf(r)) / 100;
-    let contractNote: string | null = null;
-    const st = ctrState(n, p.label);
-    if (st === 'no') {
-      const f = noCtrFactor(r);
-      contractNote =
-        f == null
-          ? 'geen contract: vergoeding zonder contract staat niet in de polistekst'
-          : f === 0
-            ? 'geen contract: geen vergoeding'
-            : `geen contract: ${Math.round(f * 100)}%`;
-      if (f != null) c = c * f;
-    } else if (st === 'yes') contractNote = 'contract';
+    const { note: contractNote, factor } = contractEffect(n, p.label, r);
+    if (factor != null) c = c * factor;
     const g = r.source_heading + '|' + r.ref; // one shared budget per source heading
     const cap = r.eur_per_year ?? (r.sessions == null ? r.eur : null);
     const o = budgets.get(g) || { cap, used: 0 };
@@ -163,7 +197,7 @@ export function score(p: Package, cell: Cell, look?: Lookup): Scored {
 /** Modular insurers (FBTO): cheapest combination of separate modules for the entered needs. */
 export function modBest(cell: Cell): Scored[] {
   const out: Scored[] = [];
-  const needs = S.chosen.map(needDef).filter((n) => S.plan[n.id]);
+  const needs = S.chosen.map(needDef).filter((n) => isFilled(n.id));
   const modular = new Set(
     activePackages()
       .filter((p) => p.module)
@@ -199,7 +233,7 @@ export function modBest(cell: Cell): Scored[] {
         }
         return null;
       });
-      if (x.yearly != null && (!best || x.yearly < (best.yearly as number))) best = x;
+      if (x.yearly != null && (!best || byRank(x, best) < 0)) best = x;
     }
     if (best) out.push(best);
   }

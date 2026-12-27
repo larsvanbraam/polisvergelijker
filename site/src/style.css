@@ -550,6 +550,7 @@ sup.fn a {
 }
 .steps {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 .seg {
@@ -638,6 +639,19 @@ sup.fn a {
 .x:hover {
   color: var(--ink);
   background: var(--line);
+}
+.need .unk-cost {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13.5px;
+  font-weight: 400;
+}
+.need input:disabled {
+  opacity: 0.5;
+}
+.reimb + .reimb {
+  margin-top: 8px;
 }
 .need .prov {
   width: 100%;

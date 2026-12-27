@@ -30,6 +30,8 @@ export const S = {
   need: new Set(['Podotherapie en voetzorg', 'Alternatieve geneeswijzen', 'Fysiotherapie']),
   /** Amount per chosen need id. */
   plan: {} as Record<string, number>,
+  /** Needs with unknown costs ("weet ik niet"): show the reimbursement instead of a cost estimate. */
+  unknownCost: {} as Record<string, boolean>,
   /** Ids of the chosen needs. */
   chosen: [] as string[],
   per: 'maand' as 'maand' | 'jaar',
