@@ -200,6 +200,12 @@ nav.tabs a[aria-current='page'] {
   color: var(--muted);
   margin-right: 4px;
 }
+.all-btns {
+  display: inline-flex;
+  gap: 12px;
+  margin: 0 0 6px 6px;
+  font-size: 13px;
+}
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -984,10 +990,15 @@ a.site {
   .filters > div:has(#f-label) {
     width: 100%;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
+  .all-btns {
+    margin-bottom: 0;
+  }
   #f-label {
+    width: 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
     padding-bottom: 4px;

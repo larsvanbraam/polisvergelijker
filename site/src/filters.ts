@@ -25,6 +25,15 @@ export function initFilters(): void {
     b.setAttribute('aria-pressed', String(S.labels.has(l)));
     render();
   };
+  const setAll = (on: boolean) => {
+    S.labels = new Set(on ? labels : []);
+    document
+      .querySelectorAll<HTMLElement>('#f-label .chip')
+      .forEach((c) => c.setAttribute('aria-pressed', String(on)));
+    render();
+  };
+  $('#f-all').onclick = () => setAll(true);
+  $('#f-none').onclick = () => setAll(false);
   $('#f-check').onchange = (e) => {
     S.check = (e.target as HTMLInputElement).checked;
     render();
